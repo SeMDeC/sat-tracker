@@ -63,8 +63,12 @@ async function loadSatellites(globe: GlobeScene): Promise<Satellites | null> {
   const { loaded, failed } = await loadGroups(GROUP_IDS, { store });
 
   if (loaded.length === 0) {
-    const why = failed[0]?.error.message ?? 'unknown error';
-    showNotice(`No satellite data available (${why}).`, 'warn');
+    // A rate-limited CelesTrak reply has no CORS header, so the browser only says "Failed to fetch".
+    for (const f of failed) console.error(f.error);
+    showNotice(
+      'No satellite data: CelesTrak could not be reached, or it is limiting repeat downloads. Try again in a while.',
+      'warn',
+    );
     return null;
   }
 
