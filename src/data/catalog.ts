@@ -32,6 +32,22 @@ export class Catalog {
     return this.objects.filter((o) => o.groups.includes(group));
   }
 
+  /** 1 per object whose category is enabled, 0 otherwise; indexed like `objects`. */
+  visibilityMask(enabled: ReadonlySet<GroupId>): Uint8Array {
+    const mask = new Uint8Array(this.objects.length);
+    this.objects.forEach((o, i) => {
+      mask[i] = enabled.has(o.category) ? 1 : 0;
+    });
+    return mask;
+  }
+
+  /** Number of objects per display category (categories with none are left out). */
+  categoryCounts(): Partial<Record<GroupId, number>> {
+    const counts: Partial<Record<GroupId, number>> = {};
+    for (const o of this.objects) counts[o.category] = (counts[o.category] ?? 0) + 1;
+    return counts;
+  }
+
   /** Matches a NORAD id exactly, or name / designator by case-insensitive substring. */
   search(query: string, limit = 50): CatalogObject[] {
     const q = query.trim().toLowerCase();

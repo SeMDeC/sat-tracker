@@ -37,6 +37,10 @@ const FRAG = /* glsl */ `
 
 export interface SatelliteLayer {
   object: Points;
+  /** 1 = drawn, 0 = filtered out; indexed like the catalogue. Shared, not a copy. */
+  visible: Uint8Array;
+  /** Show only objects whose category is in `enabled`. */
+  setVisibleGroups(enabled: ReadonlySet<GroupId>): void;
   /** Tell the GPU the shared positions array changed. */
   markPositionsChanged(): void;
   setPixelRatio(ratio: number): void;
@@ -62,12 +66,16 @@ export function createSatelliteLayer(catalog: Catalog, positions: Float32Array, 
     sizes[i] = SIZE_PX[o.category];
   });
 
+  const baseSizes = Float32Array.from(sizes);
+  const visible = new Uint8Array(n).fill(1);
+
   const geometry = new BufferGeometry();
   const position = new BufferAttribute(positions, 3);
   position.setUsage(DynamicDrawUsage);
   geometry.setAttribute('position', position);
   geometry.setAttribute('aColor', new BufferAttribute(colors, 3));
-  geometry.setAttribute('aSize', new BufferAttribute(sizes, 1));
+  const sizeAttr = new BufferAttribute(sizes, 1);
+  geometry.setAttribute('aSize', sizeAttr);
 
   const material = new ShaderMaterial({
     uniforms: { uPixelRatio: { value: pixelRatio } },
@@ -84,6 +92,13 @@ export function createSatelliteLayer(catalog: Catalog, positions: Float32Array, 
 
   return {
     object,
+    visible,
+    setVisibleGroups(enabled) {
+      visible.set(catalog.visibilityMask(enabled));
+      // A zero-size point is not drawn at all.
+      for (let i = 0; i < n; i++) sizes[i] = visible[i] ? baseSizes[i] : 0;
+      sizeAttr.needsUpdate = true;
+    },
     markPositionsChanged() {
       position.needsUpdate = true;
     },

@@ -17,6 +17,34 @@ export function formatOffset(ms: number): string {
   return `${sign}${hours}h ${pad(mins)}m`;
 }
 
+/** "417 km" */
+export function formatKm(km: number): string {
+  return `${Math.round(km).toLocaleString('en-US')} km`;
+}
+
+/** Orbital period: "92.9 min" below two hours, "23 h 56 min" above. */
+export function formatDuration(minutes: number): string {
+  if (minutes < 120) return `${minutes.toFixed(1)} min`;
+  const total = Math.round(minutes);
+  return `${Math.floor(total / 60)} h ${String(total % 60).padStart(2, '0')} min`;
+}
+
+/** How old something is: "just now", "25 min", "3.2 h", "5.0 d"; negative ages read "in 3.0 h". */
+export function formatAge(ms: number): string {
+  const abs = Math.abs(ms);
+  const text =
+    abs < 60_000 ? '' : abs < 3_600_000 ? `${Math.round(abs / 60_000)} min` : abs < 86_400_000 ? `${(abs / 3_600_000).toFixed(1)} h` : `${(abs / 86_400_000).toFixed(1)} d`;
+  if (!text) return 'just now';
+  return ms < 0 ? `in ${text}` : text;
+}
+
+/** "22.1°S 150.2°W" */
+export function formatLatLon(latDeg: number, lonDeg: number): string {
+  const lat = `${Math.abs(latDeg).toFixed(1)}°${latDeg >= 0 ? 'N' : 'S'}`;
+  const lon = `${Math.abs(lonDeg).toFixed(1)}°${lonDeg >= 0 ? 'E' : 'W'}`;
+  return `${lat} ${lon}`;
+}
+
 /** "paused", "LIVE", or "60x" / "-60x". */
 export function formatRate(rate: number, live: boolean): string {
   if (rate === 0) return 'paused';

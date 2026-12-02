@@ -11,7 +11,8 @@ import { createPropagationWorker } from './orbit/workerFactory';
 import { SatelliteTracker } from './orbit/tracker';
 import { SimClock } from './sim/clock';
 import { createTimeControls } from './ui/timeControls';
-import { formatUtc } from './ui/format';
+import { formatLatLon, formatUtc } from './ui/format';
+import { createInteraction, type Interaction } from './interaction';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const statusEl = document.querySelector<HTMLDivElement>('#status')!;
@@ -27,12 +28,6 @@ function fixedTimeFromUrl(): Date | null {
   if (!raw) return null;
   const d = new Date(raw);
   return Number.isNaN(d.getTime()) ? null : d;
-}
-
-function formatLatLon(latDeg: number, lonDeg: number): string {
-  const lat = `${Math.abs(latDeg).toFixed(1)}°${latDeg >= 0 ? 'N' : 'S'}`;
-  const lon = `${Math.abs(lonDeg).toFixed(1)}°${lonDeg >= 0 ? 'E' : 'W'}`;
-  return `${lat} ${lon}`;
 }
 
 function showNotice(text: string, kind: 'info' | 'warn' = 'info', hideAfterMs = 0): void {
@@ -121,11 +116,13 @@ async function main(): Promise<void> {
 
   const controls = createTimeControls(controlsEl, clock);
   let sats: Satellites | null = null;
+  let interaction: Interaction | null = null;
 
   let lastSecond = -1;
   globe.start(getTime, {
     beforeRender: () => {
       if (sats && sats.tracker.update(frameMs, clock.rate)) sats.layer.markPositionsChanged();
+      interaction?.frame(frameMs);
     },
     afterRender: (time) => {
       const second = Math.floor(time.getTime() / 1000);
@@ -135,18 +132,32 @@ async function main(): Promise<void> {
       const p = subsolarPoint(time);
       sunEl.textContent = `Sun overhead at ${formatLatLon(p.latDeg, p.lonDeg)}`;
       controls.update();
+      interaction?.tick(time.getTime());
     },
   });
 
   try {
     sats = await loadSatellites(globe);
+    if (sats) {
+      interaction = createInteraction({
+        globe,
+        catalog: sats.catalog,
+        tracker: sats.tracker,
+        layer: sats.layer,
+        searchRoot: document.querySelector<HTMLElement>('#search')!,
+        filtersRoot: document.querySelector<HTMLElement>('#filters')!,
+        infoRoot: document.querySelector<HTMLElement>('#info')!,
+      });
+      const wanted = Number(new URLSearchParams(location.search).get('sat'));
+      if (wanted) interaction.selectById(wanted, true);
+    }
   } catch (err) {
     console.error(err);
     showNotice('Could not start satellite tracking.', 'warn');
   }
 
   if (import.meta.env.DEV) {
-    (window as unknown as { __sim: unknown }).__sim = { globe, clock, get sats() { return sats; } };
+    (window as unknown as { __sim: unknown }).__sim = { globe, clock, get sats() { return sats; }, get interaction() { return interaction; } };
     (window as unknown as { __globe: GlobeScene }).__globe = globe;
   }
 }

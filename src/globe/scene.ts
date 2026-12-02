@@ -144,6 +144,27 @@ export class GlobeScene {
     });
   }
 
+  /**
+   * Turns the camera a fraction of the way around the globe toward a direction (any length,
+   * from the globe's centre), keeping its distance. Returns the angle still to go, in radians.
+   */
+  nudgeToward(dir: Vector3, fraction: number): number {
+    const from = this.camera.position.clone();
+    const dist = from.length();
+    const a = from.clone().normalize();
+    const b = dir.clone().normalize();
+    const angle = a.angleTo(b);
+    if (angle < 1e-4) return 0;
+    let axis = new Vector3().crossVectors(a, b);
+    // Looking straight away from the target: any axis will do.
+    if (axis.lengthSq() < 1e-12) axis = new Vector3(0, 1, 0);
+    // At least 0.3° per frame so the last stretch does not crawl.
+    const step = Math.min(angle, Math.max(angle * fraction, 0.005));
+    this.camera.position.copy(a.applyAxisAngle(axis.normalize(), step).multiplyScalar(dist));
+    this.controls.update();
+    return angle - step;
+  }
+
   stop(): void {
     this.renderer.setAnimationLoop(null);
   }
