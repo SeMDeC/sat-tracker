@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { Object3D, SphereGeometry, Vector3 } from 'three';
-import { gstime } from 'satellite.js';
+import { eciToGeodetic, gstime, json2satrec, propagate, type OMMJsonObject } from 'satellite.js';
 import { EARTH_RADIUS_KM, eciKmToScene, eciToSceneAxes, type Vec3 } from '../src/globe/coords';
+import { buildSatrecs, propagateAll } from '../src/orbit/core';
+import stations from './fixtures/stations.json';
 
 describe('eciToSceneAxes', () => {
   it('maps north pole to +Y, vernal equinox to +X, ECI +Y to -Z', () => {
@@ -69,6 +71,35 @@ describe('Earth texture and rotation conventions', () => {
       const greenwich = new Vector3(1, 0, 0).applyMatrix4(earth.matrixWorld); // lon 0, lat 0 on the mesh
       const expected = eciToSceneAxes({ x: Math.cos(gmst), y: Math.sin(gmst), z: 0 });
       expect(greenwich.distanceTo(new Vector3(expected.x, expected.y, expected.z)), iso).toBeLessThan(1e-12);
+    }
+  });
+
+  it('a satellite drawn in the scene sits over the texture longitude/latitude that SGP4 geodetic reports', () => {
+    const omms = stations as unknown as OMMJsonObject[];
+    const set = buildSatrecs(omms);
+    const epoch = Date.parse(omms[0].EPOCH + 'Z');
+    for (const hours of [0.5, 3, 9, 13.3, 20]) {
+      const t = epoch + hours * 3_600_000;
+      const gmst = gstime(new Date(t));
+      const sample = propagateAll(set, t);
+      omms.forEach((omm, i) => {
+        // Reference: satellite.js's own ECI -> geodetic using the exact (unscaled) ECI position.
+        const ref = propagate(json2satrec(omm), new Date(t))!;
+        const geo = eciToGeodetic(ref.position, gmst);
+
+        // Our chain: scene position -> undo the Earth mesh spin -> read longitude off the sphere's UV layout.
+        const p = new Vector3(sample.positions[i * 3], sample.positions[i * 3 + 1], sample.positions[i * 3 + 2]);
+        p.applyAxisAngle(new Vector3(0, 1, 0), -gmst);
+        // SphereGeometry: x = -cos(phi) sin(theta), z = sin(phi) sin(theta); texture u = phi / 2pi, lon = 360u - 180.
+        const phi = Math.atan2(p.z, -p.x);
+        let lon = phi - Math.PI;
+        lon = Math.atan2(Math.sin(lon), Math.cos(lon)); // wrap to -pi..pi
+        const geocentricLat = Math.asin(p.y / p.length());
+
+        expect(Math.abs(lon - geo.longitude), `${omm.OBJECT_NAME} lon @${hours}h`).toBeLessThan(2e-4);
+        // Geodetic latitude differs from geocentric by up to ~0.19 degrees.
+        expect(Math.abs(geocentricLat - geo.latitude) * (180 / Math.PI), `${omm.OBJECT_NAME} lat`).toBeLessThan(0.25);
+      });
     }
   });
 

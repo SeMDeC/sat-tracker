@@ -3,6 +3,9 @@
   --bg: #02030a;
   --text: #cfd8ea;
   --muted: #7f8aa3;
+  --panel: rgba(8, 12, 24, 0.72);
+  --panel-border: rgba(160, 185, 255, 0.16);
+  --accent: #ffd166;
 }
 
 * {
@@ -51,10 +54,11 @@ body {
   display: none;
 }
 
+/* Top-left readout */
 #hud {
   position: fixed;
   left: 1rem;
-  bottom: 1.6rem;
+  top: 0.9rem;
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
@@ -64,25 +68,137 @@ body {
   pointer-events: none;
 }
 
-#hud #sun {
+#hud #sun,
+#hud #sats {
   color: var(--muted);
+}
+
+/* Short-lived messages, top centre */
+#notice {
+  position: fixed;
+  top: 0.8rem;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(92vw, 34rem);
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  background: var(--panel);
+  backdrop-filter: blur(6px);
+  font-size: 0.8rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+#notice[hidden] {
+  display: none;
+}
+
+#notice.warn {
+  border-color: rgba(255, 190, 90, 0.5);
 }
 
 #credits {
   position: fixed;
   left: 1rem;
   right: 1rem;
-  bottom: 0.5rem;
+  bottom: 0.4rem;
   text-align: right;
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   color: var(--muted);
   opacity: 0.75;
   pointer-events: none;
 }
 
-/* On narrow screens the credits wrap to two lines; lift the clock above them. */
+/* Time controls, bottom centre */
+.time-controls {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  transform: translateX(-50%);
+  width: min(94vw, 38rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  background: var(--panel);
+  backdrop-filter: blur(8px);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tc-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tc-speeds {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.tc-btn {
+  min-width: 2.4rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tc-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.tc-btn:focus-visible,
+.tc-scrub:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tc-btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tc-live.active {
+  background: rgba(255, 209, 102, 0.14);
+  font-weight: 600;
+}
+
+.tc-rate {
+  margin-left: auto;
+  color: var(--muted);
+  min-width: 3.5rem;
+  text-align: right;
+}
+
+.tc-scrub {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.tc-offset {
+  min-width: 4.5rem;
+  text-align: right;
+  color: var(--muted);
+}
+
 @media (max-width: 640px) {
-  #hud {
-    bottom: 3.2rem;
+  .time-controls {
+    bottom: 2.9rem; /* clear of the two-line credits */
+    font-size: 0.74rem;
+  }
+  .tc-btn {
+    min-width: 2rem;
+    padding: 0.3rem 0.35rem;
+  }
+  .tc-rate {
+    display: none;
   }
 }

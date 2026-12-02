@@ -1,13 +1,26 @@
 ﻿import './style.css';
 import { GlobeScene } from './globe/scene';
+import { createSatelliteLayer, type SatelliteLayer } from './globe/satellites';
 import { subsolarPoint } from './astro/sun';
+import { buildCatalog, type Catalog } from './data/catalog';
+import { GROUP_IDS } from './data/groups';
+import { loadGroups } from './data/loader';
+import { IdbStore, MemoryStore } from './data/store';
+import { createPropagationWorker } from './orbit/workerFactory';
+import { SatelliteTracker } from './orbit/tracker';
+import { SimClock } from './sim/clock';
+import { createTimeControls } from './ui/timeControls';
+import { formatUtc } from './ui/format';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const statusEl = document.querySelector<HTMLDivElement>('#status')!;
+const noticeEl = document.querySelector<HTMLDivElement>('#notice')!;
 const clockEl = document.querySelector<HTMLSpanElement>('#clock')!;
 const sunEl = document.querySelector<HTMLSpanElement>('#sun')!;
+const satsEl = document.querySelector<HTMLSpanElement>('#sats')!;
+const controlsEl = document.querySelector<HTMLDivElement>('#controls')!;
 
-/** `?t=2026-06-21T12:00:00Z` freezes the simulated time; handy for checking the terminator. */
+/** `?t=2026-06-21T12:00:00Z` starts paused at that instant; handy for checking the terminator. */
 function fixedTimeFromUrl(): Date | null {
   const raw = new URLSearchParams(location.search).get('t');
   if (!raw) return null;
@@ -21,9 +34,74 @@ function formatLatLon(latDeg: number, lonDeg: number): string {
   return `${lat} ${lon}`;
 }
 
+function showNotice(text: string, kind: 'info' | 'warn' = 'info', hideAfterMs = 0): void {
+  noticeEl.textContent = text;
+  noticeEl.classList.toggle('warn', kind === 'warn');
+  noticeEl.hidden = false;
+  if (hideAfterMs > 0) {
+    setTimeout(() => {
+      if (noticeEl.textContent === text) noticeEl.hidden = true;
+    }, hideAfterMs);
+  }
+}
+
+function ageLabel(fetchedAt: number): string {
+  const min = Math.max(0, Math.round((Date.now() - fetchedAt) / 60_000));
+  return min < 90 ? `${min} min ago` : `${(min / 60).toFixed(1)} h ago`;
+}
+
+interface Satellites {
+  catalog: Catalog;
+  tracker: SatelliteTracker;
+  layer: SatelliteLayer;
+}
+
+/** Downloads (or reads from cache) the orbit data and starts the propagation worker. */
+async function loadSatellites(globe: GlobeScene): Promise<Satellites | null> {
+  showNotice('Loading satellites…');
+  const store = 'indexedDB' in window ? new IdbStore() : new MemoryStore();
+  const { loaded, failed } = await loadGroups(GROUP_IDS, { store });
+
+  if (loaded.length === 0) {
+    const why = failed[0]?.error.message ?? 'unknown error';
+    showNotice(`No satellite data available (${why}).`, 'warn');
+    return null;
+  }
+
+  const catalog = buildCatalog(loaded);
+  const tracker = new SatelliteTracker(createPropagationWorker());
+  tracker.onError = (message) => showNotice(`Propagation error: ${message}`, 'warn');
+  const info = await tracker.init(catalog.objects.map((o) => o.omm));
+
+  const layer = createSatelliteLayer(catalog, tracker.positions, globe.renderer.getPixelRatio());
+  globe.scene.add(layer.object);
+
+  const stale = loaded.filter((l) => l.source === 'stale-cache');
+  const oldest = Math.min(...loaded.map((l) => l.fetchedAt));
+  const warnings: string[] = [];
+  if (failed.length) warnings.push(`${failed.map((f) => f.group).join(', ')} unavailable`);
+  if (stale.length) warnings.push('showing older cached data (CelesTrak limits repeat downloads)');
+  if (info.failedInit) warnings.push(`${info.failedInit} objects could not be calculated`);
+
+  satsEl.textContent = `${(info.count - info.failedInit).toLocaleString('en-US')} satellites, data ${ageLabel(oldest)}`;
+  if (warnings.length) showNotice(warnings.join('; '), 'warn', 12_000);
+  else noticeEl.hidden = true;
+
+  return { catalog, tracker, layer };
+}
+
 async function main(): Promise<void> {
+  const clock = new SimClock();
   const fixed = fixedTimeFromUrl();
-  const getTime = () => fixed ?? new Date();
+  if (fixed) {
+    clock.setTime(fixed.getTime());
+    clock.pause();
+  }
+  let frameMs = clock.now();
+  const getTime = () => {
+    frameMs = clock.now();
+    return new Date(frameMs);
+  };
 
   statusEl.textContent = 'Loading Earth…';
   const base = import.meta.env.BASE_URL;
@@ -34,17 +112,34 @@ async function main(): Promise<void> {
   globe.frameInitialView(getTime());
   statusEl.hidden = true;
 
+  const controls = createTimeControls(controlsEl, clock);
+  let sats: Satellites | null = null;
+
   let lastSecond = -1;
-  globe.start(getTime, (time) => {
-    const second = Math.floor(time.getTime() / 1000);
-    if (second === lastSecond) return;
-    lastSecond = second;
-    clockEl.textContent = `${time.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
-    const p = subsolarPoint(time);
-    sunEl.textContent = `Sun overhead at ${formatLatLon(p.latDeg, p.lonDeg)}`;
+  globe.start(getTime, {
+    beforeRender: () => {
+      if (sats && sats.tracker.update(frameMs, clock.rate)) sats.layer.markPositionsChanged();
+    },
+    afterRender: (time) => {
+      const second = Math.floor(time.getTime() / 1000);
+      if (second === lastSecond) return;
+      lastSecond = second;
+      clockEl.textContent = formatUtc(time.getTime());
+      const p = subsolarPoint(time);
+      sunEl.textContent = `Sun overhead at ${formatLatLon(p.latDeg, p.lonDeg)}`;
+      controls.update();
+    },
   });
 
+  try {
+    sats = await loadSatellites(globe);
+  } catch (err) {
+    console.error(err);
+    showNotice('Could not start satellite tracking.', 'warn');
+  }
+
   if (import.meta.env.DEV) {
+    (window as unknown as { __sim: unknown }).__sim = { globe, clock, get sats() { return sats; } };
     (window as unknown as { __globe: GlobeScene }).__globe = globe;
   }
 }

@@ -25,6 +25,11 @@ export interface GlobeOptions {
   followEarth?: boolean;
 }
 
+export interface FrameHooks {
+  beforeRender?: (time: Date) => void;
+  afterRender?: (time: Date) => void;
+}
+
 export class GlobeScene {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
@@ -120,8 +125,12 @@ export class GlobeScene {
     this.prevGmst = gmst;
   }
 
-  /** Runs the render loop; `getTime` is asked for the simulated time on every frame. */
-  start(getTime: () => Date, onFrame?: (time: Date) => void): void {
+  /**
+   * Runs the render loop. `getTime` is asked for the simulated time once per frame;
+   * `beforeRender` runs after the Earth and Sun are positioned but before drawing,
+   * so anything it moves lands in the same frame.
+   */
+  start(getTime: () => Date, hooks: FrameHooks = {}): void {
     this.renderer.setAnimationLoop(() => {
       const time = getTime();
       this.setTime(time);
@@ -129,8 +138,9 @@ export class GlobeScene {
       const d = this.camera.position.length();
       this.controls.rotateSpeed = Math.min(1, Math.max(0.12, (d - 1) * 0.45));
       this.controls.update();
+      hooks.beforeRender?.(time);
       this.renderer.render(this.scene, this.camera);
-      onFrame?.(time);
+      hooks.afterRender?.(time);
     });
   }
 
