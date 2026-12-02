@@ -147,6 +147,7 @@ async function main(): Promise<void> {
         searchRoot: document.querySelector<HTMLElement>('#search')!,
         filtersRoot: document.querySelector<HTMLElement>('#filters')!,
         infoRoot: document.querySelector<HTMLElement>('#info')!,
+        clock,
       });
       const wanted = Number(new URLSearchParams(location.search).get('sat'));
       if (wanted) interaction.selectById(wanted, true);

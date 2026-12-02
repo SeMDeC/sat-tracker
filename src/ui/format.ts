@@ -45,6 +45,20 @@ export function formatLatLon(latDeg: number, lonDeg: number): string {
   return `${lat} ${lon}`;
 }
 
+const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+
+/** Nearest of 16 compass points for an azimuth in degrees (0 = N, 90 = E). */
+export function formatCompass(azDeg: number): string {
+  return COMPASS[Math.round((((azDeg % 360) + 360) % 360) / 22.5) % 16];
+}
+
+/** "42 s", "1 min 42 s". */
+export function formatShortDuration(ms: number): string {
+  const total = Math.round(ms / 1000);
+  if (total < 60) return `${total} s`;
+  return `${Math.floor(total / 60)} min ${String(total % 60).padStart(2, '0')} s`;
+}
+
 /** "paused", "LIVE", or "60x" / "-60x". */
 export function formatRate(rate: number, live: boolean): string {
   if (rate === 0) return 'paused';
