@@ -10,7 +10,21 @@ export type PassesState =
   | { kind: 'computing' }
   | { kind: 'ready'; passes: Pass[]; spanDays: number };
 
+export type NotifyPermission = NotificationPermission | 'unsupported';
+
+export interface WatchState {
+  watching: boolean;
+  leadMin: number;
+  permission: NotifyPermission;
+  /** The next visible pass that will alert, if known. */
+  next: Pass | null;
+}
+
+export const LEAD_OPTIONS = [5, 10, 15, 30] as const;
+
 export interface PassesPanelHandlers {
+  onWatchChange(watching: boolean): void;
+  onLeadChange(leadMin: number): void;
   onSetLocation(observer: Observer): void;
   onClearLocation(): void;
   onShowPass(pass: Pass): void;
@@ -20,6 +34,7 @@ export interface PassesPanelHandlers {
 
 export interface PassesPanel {
   setObserver(observer: Observer | null): void;
+  setWatch(state: WatchState): void;
   render(state: PassesState): void;
   dispose(): void;
 }
@@ -52,6 +67,7 @@ export function createPassesPanel(root: HTMLElement, handlers: PassesPanelHandle
   let editing = false;
   let expanded: Pass | null = null;
   let message = '';
+  let watch: WatchState = { watching: false, leadMin: 10, permission: 'default', next: null };
 
   function locationForm(): HTMLElement {
     const form = el('form', 'loc-form');
@@ -157,6 +173,47 @@ export function createPassesPanel(root: HTMLElement, handlers: PassesPanelHandle
     return row;
   }
 
+  function watchRow(): HTMLElement {
+    const wrap = el('div', 'watch');
+    const label = el('label', 'watch-toggle');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = watch.watching;
+    box.addEventListener('change', () => handlers.onWatchChange(box.checked));
+    label.append(box, document.createTextNode(' Alert me before visible passes'));
+    wrap.append(label);
+    if (watch.watching) {
+      const lead = el('label', 'watch-lead');
+      lead.append(document.createTextNode('Notify '));
+      const sel = el('select', 'watch-select');
+      sel.setAttribute('aria-label', 'Minutes before the pass');
+      for (const m of LEAD_OPTIONS) {
+        const o = el('option', '', `${m} min`);
+        o.value = String(m);
+        o.selected = m === watch.leadMin;
+        sel.append(o);
+      }
+      sel.addEventListener('change', () => handlers.onLeadChange(Number(sel.value)));
+      lead.append(sel, document.createTextNode(' before'));
+      wrap.append(lead);
+      if (watch.next) {
+        wrap.append(el('div', 'watch-note', `Next: ${dateFmt.format(watch.next.rise.timeMs)} ${timeFmt.format(watch.next.rise.timeMs)}`));
+      } else {
+        wrap.append(el('div', 'watch-note', 'No visible pass in the next 36 hours.'));
+      }
+      const limit =
+        watch.permission === 'granted'
+          ? 'Alerts arrive while this page is open, or the installed app is running. Closed apps cannot be woken without a server.'
+          : watch.permission === 'denied'
+            ? 'Notifications are blocked for this site, so alerts show inside the page only. Allow them in your browser settings to get pop-ups.'
+            : watch.permission === 'unsupported'
+              ? 'This browser has no notifications, so alerts show inside the page only.'
+              : 'Your browser has not allowed notifications yet; alerts show inside the page until you do.';
+      wrap.append(el('div', 'watch-note', limit));
+    }
+    return wrap;
+  }
+
   function list(): HTMLElement {
     const wrap = el('div', 'pass-list');
     if (state.kind === 'computing') {
@@ -209,7 +266,7 @@ export function createPassesPanel(root: HTMLElement, handlers: PassesPanelHandle
       const change = button('Change', 'link-btn', () => ((editing = true), draw()));
       const clear = button('Remove', 'link-btn', () => handlers.onClearLocation());
       loc.append(change, clear);
-      section.push(loc, list());
+      section.push(loc, watchRow(), list());
     }
     root.replaceChildren(...section);
   }
@@ -221,6 +278,10 @@ export function createPassesPanel(root: HTMLElement, handlers: PassesPanelHandle
       editing = false;
       expanded = null;
       if (!o) state = { kind: 'no-location' };
+      draw();
+    },
+    setWatch(w) {
+      watch = w;
       draw();
     },
     render(s) {

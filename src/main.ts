@@ -13,6 +13,7 @@ import { SimClock } from './sim/clock';
 import { createTimeControls } from './ui/timeControls';
 import { formatLatLon, formatUtc } from './ui/format';
 import { createInteraction, type Interaction } from './interaction';
+import { showSystemNotification } from './alerts/notify';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const statusEl = document.querySelector<HTMLDivElement>('#status')!;
@@ -82,7 +83,11 @@ async function loadSatellites(globe: GlobeScene): Promise<Satellites | null> {
   const oldest = Math.min(...loaded.map((l) => l.fetchedAt));
   const warnings: string[] = [];
   if (failed.length) warnings.push(`${failed.map((f) => f.group).join(', ')} unavailable`);
-  if (stale.length) warnings.push('showing older cached data (CelesTrak limits repeat downloads)');
+  if (stale.length) {
+    warnings.push(
+      navigator.onLine ? 'showing older saved orbit data (no newer copy available)' : 'offline: showing the orbit data saved on this device',
+    );
+  }
   if (info.failedInit) warnings.push(`${info.failedInit} objects could not be calculated`);
 
   satsEl.textContent = `${(info.count - info.failedInit).toLocaleString('en-US')} satellites, data ${ageLabel(oldest)}`;
@@ -148,6 +153,11 @@ async function main(): Promise<void> {
         filtersRoot: document.querySelector<HTMLElement>('#filters')!,
         infoRoot: document.querySelector<HTMLElement>('#info')!,
         clock,
+        onAlert: (a) => {
+          // Inside the page always; as a system notification too when the browser allows it.
+          showNotice(`${a.title}. ${a.body}`, 'info', 20_000);
+          void showSystemNotification(a);
+        },
       });
       const wanted = Number(new URLSearchParams(location.search).get('sat'));
       if (wanted) interaction.selectById(wanted, true);
@@ -161,6 +171,13 @@ async function main(): Promise<void> {
     (window as unknown as { __sim: unknown }).__sim = { globe, clock, get sats() { return sats; }, get interaction() { return interaction; } };
     (window as unknown as { __globe: GlobeScene }).__globe = globe;
   }
+}
+
+// Offline support and notifications. Not in the dev server, where cached files would hide edits.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch((err) => console.warn('Service worker not registered', err));
+  });
 }
 
 main().catch((err) => {

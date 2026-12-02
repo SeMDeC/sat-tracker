@@ -4,6 +4,8 @@ import type { Catalog, CatalogObject } from './data/catalog';
 import type { GlobeScene } from './globe/scene';
 import type { SatelliteLayer } from './globe/satellites';
 import { pickSatellite } from './globe/picking';
+import { AlertEngine, type FiredAlert } from './alerts/engine';
+import { notificationPermission, requestNotificationPermission } from './alerts/notify';
 import { ObserverMarker } from './globe/observer';
 import { SelectionOverlay } from './globe/selection';
 import { stateAt, summarizeOrbit, type OrbitSummary } from './orbit/elements';
@@ -28,6 +30,8 @@ export interface InteractionDeps {
   /** Outer card; holds the details and the passes list. */
   infoRoot: HTMLElement;
   clock: SimClock;
+  /** Called when a watched satellite is about to pass. */
+  onAlert(alert: FiredAlert): void;
 }
 
 export interface Interaction {
@@ -96,12 +100,54 @@ export function createInteraction(deps: InteractionDeps): Interaction {
     }, 0);
   }
 
+  const satrecs = new Map<number, SatRec>();
+  const engine = new AlertEngine({
+    getObserver: () => observer,
+    resolve(id) {
+      const obj = catalog.get(id);
+      if (!obj) return null;
+      let r = satrecs.get(id);
+      if (!r) satrecs.set(id, (r = json2satrec(obj.omm)));
+      return { name: obj.name, rec: r };
+    },
+    notify: (a) => deps.onAlert(a),
+    now: Date.now,
+  });
+  const alertTimer = setInterval(() => engine.tick(), 10_000);
+  engine.tick();
+
+  const selectedId = (): number | null => (selected >= 0 ? catalog.objects[selected].id : null);
+  /** Pushes the alert toggle's current state into the panel. */
+  function syncWatch(): void {
+    const id = selectedId();
+    if (id === null) return;
+    passes.setWatch({
+      watching: engine.isWatched(id),
+      leadMin: engine.leadMin,
+      permission: notificationPermission(),
+      next: engine.upcoming().find((c) => c.satId === id)?.pass ?? null,
+    });
+  }
+
   const passes = createPassesPanel(passesRoot, {
+    async onWatchChange(on) {
+      const id = selectedId();
+      if (id === null) return;
+      if (on && notificationPermission() === 'default') await requestNotificationPermission();
+      engine.setWatched(id, on);
+      syncWatch();
+    },
+    onLeadChange(min) {
+      engine.setLeadMin(min);
+      syncWatch();
+    },
     onSetLocation(o) {
       observer = o;
       saveLocation(o);
       marker.set(o);
       passes.setObserver(o);
+      engine.refresh();
+      syncWatch();
       computePasses();
     },
     onClearLocation() {
@@ -109,6 +155,7 @@ export function createInteraction(deps: InteractionDeps): Interaction {
       saveLocation(null);
       marker.set(null);
       computeToken++;
+      engine.refresh();
       passes.setObserver(null);
     },
     onShowPass(pass) {
@@ -138,6 +185,7 @@ export function createInteraction(deps: InteractionDeps): Interaction {
     overlay.select(rec, summary.periodMin);
     panel.show(obj, summary, lastSimMs);
     deps.infoRoot.hidden = false;
+    syncWatch();
     computePasses();
     panel.updateLive(stateAt(rec, lastSimMs), lastSimMs);
     focusing = fly;
@@ -235,6 +283,7 @@ export function createInteraction(deps: InteractionDeps): Interaction {
       canvas.removeEventListener('pointerup', onUp);
       globe.controls.removeEventListener('start', stopFocus);
       document.removeEventListener('keydown', onKey);
+      clearInterval(alertTimer);
       search.dispose();
       filters.dispose();
       panel.dispose();
