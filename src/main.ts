@@ -5,6 +5,7 @@ import { subsolarPoint } from './astro/sun';
 import { buildCatalog, type Catalog } from './data/catalog';
 import { GROUP_IDS } from './data/groups';
 import { loadGroups } from './data/loader';
+import { RelaySource } from './data/relay';
 import { IdbStore, MemoryStore } from './data/store';
 import { createPropagationWorker } from './orbit/workerFactory';
 import { SatelliteTracker } from './orbit/tracker';
@@ -60,7 +61,9 @@ interface Satellites {
 async function loadSatellites(globe: GlobeScene): Promise<Satellites | null> {
   showNotice('Loading satellites…');
   const store = 'indexedDB' in window ? new IdbStore() : new MemoryStore();
-  const { loaded, failed } = await loadGroups(GROUP_IDS, { store });
+  // Orbit data published next to the site by a scheduled job; CelesTrak directly is the fallback.
+  const relay = new RelaySource(`${import.meta.env.BASE_URL}data/`);
+  const { loaded, failed } = await loadGroups(GROUP_IDS, { store, relay });
 
   if (loaded.length === 0) {
     // A rate-limited CelesTrak reply has no CORS header, so the browser only says "Failed to fetch".

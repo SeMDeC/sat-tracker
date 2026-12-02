@@ -10,6 +10,9 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+
+# Orbit data written by scripts/fetch-data.mjs (published by the deploy workflow, never committed)
+public/data
 *.local
 
 # Editor directories and files

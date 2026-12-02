@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # Refresh the orbit data every hour. CelesTrak only publishes new elements about every
+  # two hours, so some runs reuse the previous copy (see scripts/relay.mjs).
+  schedule:
+    - cron: '23 * * * *'
 permissions:
   contents: read
   pages: write
@@ -23,6 +27,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Fetch orbit data (falls back to the data already published)
+        env:
+          PREV_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          # A scheduled refresh that gets no data at all should fail loudly; a code push should still deploy.
+          STRICT: ${{ github.event_name == 'schedule' && '1' || '0' }}
+        run: node scripts/fetch-data.mjs public/data
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
